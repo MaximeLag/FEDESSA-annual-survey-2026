@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FEDESSA Survey 2026 — Admin Export</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--navy:#1F3864;--gold:#C9A84C;--cream:#FAF7F2;--white:#fff;--gbg:#F5F4F0;--gborder:#DDD8CF;--text:#1a1a2e;--muted:#6b6b7a;--ok:#27ae60;--err:#c0392b;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--text);min-height:100vh;}
+.hdr{background:var(--navy);padding:1.4rem 2rem;display:flex;align-items:center;gap:1.2rem;border-bottom:3px solid var(--gold);}
+.hdr-logo{width:40px;height:40px;background:var(--gold);border-radius:4px;display:flex;align-items:center;justify-content:center;font-family:'Playfair Display',serif;font-size:1.2rem;color:var(--navy);font-weight:700;}
+.hdr h1{font-family:'Playfair Display',serif;font-size:1.05rem;color:#fff;font-weight:600;}
+.hdr p{font-size:.72rem;color:rgba(255,255,255,.5);margin-top:.1rem;}
+main{max-width:700px;margin:3rem auto;padding:0 1.4rem 4rem;}
+.card{background:var(--white);border:1px solid var(--gborder);border-radius:10px;padding:2rem;margin-bottom:1.4rem;}
+.card h2{font-family:'Playfair Display',serif;font-size:1.2rem;color:var(--navy);margin-bottom:.5rem;}
+.card p{font-size:.88rem;color:var(--muted);line-height:1.6;margin-bottom:1.2rem;}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin-bottom:1.4rem;}
+.stat{background:var(--gbg);border-radius:8px;padding:1rem 1.2rem;text-align:center;}
+.stat-val{font-family:'Playfair Display',serif;font-size:2rem;color:var(--navy);font-weight:700;}
+.stat-lbl{font-size:.76rem;color:var(--muted);margin-top:.2rem;}
+.btn{display:inline-flex;align-items:center;gap:.5rem;padding:.7rem 1.6rem;background:var(--navy);color:#fff;border:none;border-radius:7px;font-family:'DM Sans',sans-serif;font-size:.88rem;font-weight:600;cursor:pointer;transition:all .2s;}
+.btn:hover{background:#2a4a82;transform:translateY(-1px);box-shadow:0 4px 14px rgba(31,56,100,.22);}
+.btn-gold{background:var(--gold);color:var(--navy);}
+.btn-gold:hover{background:#e8c96a;}
+.btn:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none;}
+.btn-row{display:flex;gap:.8rem;flex-wrap:wrap;}
+.spin{width:15px;height:15px;border:2.5px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;display:none;}
+.btn.loading .spin{display:inline-block;}
+.btn.loading .bt{display:none;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.log{background:var(--gbg);border:1px solid var(--gborder);border-radius:8px;padding:1rem 1.2rem;margin-top:1.2rem;max-height:220px;overflow-y:auto;font-size:.8rem;font-family:monospace;color:var(--muted);display:none;}
+.log.show{display:block;}
+.log-line{margin-bottom:.25rem;}
+.log-line.ok{color:var(--ok);}
+.log-line.err{color:var(--err);}
+.badge{display:inline-block;padding:.15rem .5rem;border-radius:4px;font-size:.7rem;font-weight:600;background:var(--gbg);color:var(--muted);margin-left:.4rem;}
+.badge.ok{background:#d4edda;color:#155724;}
+</style>
+</head>
+<body>
+<header class="hdr">
+  <div class="hdr-logo">F</div>
+  <div>
+    <h1>FEDESSA Survey 2026 — Admin Export</h1>
+    <p>Download all Notion responses as the master Excel file</p>
+  </div>
+</header>
+<main>
+  <div class="card">
+    <h2>Survey responses</h2>
+    <p>Click "Refresh" to load the latest submission counts from Notion. Then click "Download Excel" to export all responses in the exact format of the original master file — with a Company tab and a Facilities tab.</p>
+    <div class="stats">
+      <div class="stat"><div class="stat-val" id="countCompany">—</div><div class="stat-lbl">Company responses</div></div>
+      <div class="stat"><div class="stat-val" id="countFacility">—</div><div class="stat-lbl">Facility rows</div></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn" id="btnRefresh" onclick="refreshCounts()">
+        <span class="spin"></span><span class="bt">↻ Refresh counts</span>
+      </button>
+      <button class="btn btn-gold" id="btnExport" onclick="exportExcel()" disabled>
+        <span class="spin"></span><span class="bt">⬇ Download Excel</span>
+      </button>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <div class="card">
+    <h2>How to use</h2>
+    <p>1. Open this admin page (host alongside the survey form on Cloudflare Pages).<br>
+    2. Click <strong>Refresh</strong> to verify response counts.<br>
+    3. Click <strong>Download Excel</strong> — a .xlsx file will be generated in your browser and downloaded instantly.<br>
+    4. Open the downloaded file — it matches the original FEDESSA survey Excel structure with Company and Facilities tabs.<br>
+    5. You can paste or merge rows into your master file as needed.</p>
+  </div>
+</main>
+
+<script>
+const COMPANY_DS = "0f55c3d4-82fa-4ac3-9c05-3ea3a3b54d69";
+const FACILITY_DS = "8134ae07-beee-4e66-86da-719f86c7fde4";
+const MCP_URL = "https://mcp.notion.com/mcp";
+
+let companyData = [];
+let facilityData = [];
+
+function log(msg, type='') {
+  const el = document.getElementById('log');
+  el.classList.add('show');
+  const line = document.createElement('div');
+  line.className = 'log-line ' + type;
+  line.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+async function callNotion(prompt) {
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 8000,
+      mcp_servers: [{ type: "url", url: MCP_URL, name: "notion" }],
+      messages: [{ role: "user", content: prompt }]
+    })
+  });
+  if (!r.ok) throw new Error("API error " + r.status);
+  const data = await r.json();
+  // Extract text from all content blocks
+  return data.content.filter(b => b.type === "text").map(b => b.text).join("\n");
+}
+
+async function refreshCounts() {
+  const btn = document.getElementById('btnRefresh');
+  btn.classList.add('loading'); btn.disabled = true;
+  document.getElementById('log').innerHTML = '';
+  try {
+    log('Fetching company responses from Notion...');
+    const companyResponse = await callNotion(
+      `Query ALL pages from the Notion data source with ID "${COMPANY_DS}". 
+Return ONLY a JSON array (no markdown, no explanation) where each element is an object with ALL property names and values exactly as stored. Include every row. Format: [{"Company Name": "...", "Q1 Countries": "...", ...}, ...]`
+    );
+    const cleanCompany = companyResponse.replace(/```json|```/g, '').trim();
+    companyData = JSON.parse(cleanCompany);
+    document.getElementById('countCompany').textContent = companyData.length;
+    log(`✓ Loaded ${companyData.length} company response(s)`, 'ok');
+
+    log('Fetching facility responses from Notion...');
+    const facilityResponse = await callNotion(
+      `Query ALL pages from the Notion data source with ID "${FACILITY_DS}".
+Return ONLY a JSON array (no markdown, no explanation) where each element is an object with ALL property names and values exactly as stored. Include every row. Format: [{"Facility Name": "...", "F-Q1 Country": "...", ...}, ...]`
+    );
+    const cleanFacility = facilityResponse.replace(/```json|```/g, '').trim();
+    facilityData = JSON.parse(cleanFacility);
+    document.getElementById('countFacility').textContent = facilityData.length;
+    log(`✓ Loaded ${facilityData.length} facility row(s)`, 'ok');
+
+    document.getElementById('btnExport').disabled = false;
+    log('Ready to export.', 'ok');
+  } catch(e) {
+    log('Error: ' + e.message, 'err');
+  }
+  btn.classList.remove('loading'); btn.disabled = false;
+}
+
+async function exportExcel() {
+  const btn = document.getElementById('btnExport');
+  btn.classList.add('loading'); btn.disabled = true;
+  log('Building Excel file...');
+  try {
+    const wb = XLSX.utils.book_new();
+
+    // ═══ COMPANY SHEET ═══
+    // Row 1: main question headers (matching original Excel column positions)
+    // Row 2: sub-headers / data labels
+    // Row 3+: data
+
+    const compHeaders1 = [
+      "Q1: In which country/countries do you operate? ( Mandatory)",
+      "Q2: How many stores do you have that are currently open? (mandatory)",
+      "Q3: On average, over the last 12 months until April 1st 2026, what is the approximate breakdown of source of enquiries for your company as a percentage?\nPlease ensure this adds up to 100%",
+      null, // Q3 col 2 (merged)
+      "Q4: How many new stores did you open the last 12 months until April 1st 2026?",
+      "Q5: How much storage space is currently fitted out in these new stores, excluding temporary bulk space? (Current lettable area – in square metres)",
+      "Q6: How much extra space did you add to your existing stores (excluding bulk space and new stores mentioned before) in square metres?",
+      "Q7: How many new stores did you acquire in the last 12 months until April 1st 2026?",
+      "Q8: How many new stores do you currently have in your secured development pipeline that are:",
+      null, // Q8 col 2 (merged)
+      "Q9: How many of your stores now opened include any other usage/features?",
+      null, // Q9 col 2 (merged)
+      "Q10. How many people do you have working across all facilities FULL TIME?",
+      "Q11. How many people do you have working across all facilities PART TIME?",
+      "Q12: What percentage of your total revenue across all stores comes from the following services?",
+      null, // Q12 col 2 (merged)
+      "Q13: What are your profit expectations for your self storage business in the coming 12 months as of April 1st 2026?",
+      "Q14: What do you expect to happen to net rental rates over the next 12 months as of April 1st 2026? (Inflation in EU is 2,1% according to Eurostat)",
+      "Q15: What do you expect to happen to occupancy rates on your current space over the next 12 months as of April 1st 2026?",
+      "Q16. Which of the following features and services do your stores have/offer? (Select all that apply)",
+      "Q17. Which of the following sustainable practices do your stores have? (Select all that apply)",
+      "Q18: In terms of business improvements which of the following are you planning on investing in 2026/27",
+      null, // Q18 col 2 (merged)
+      "Q19. How many facilities are occupied on each tenure type as of 31 March 2026?",
+      null, // Q19 col 2 (merged)
+      "Q20. What is your targeted stabilised EBITDA margin for your FREEHOLD and LONG LEASEHOLD stores?",
+      "Q21. What is your targeted stabilised EBITDA margin for your SHORT LEASEHOLD stores?",
+      "Q22. What is the occupancy rate (% of CLA) across your entire portfolio as of 31 March 2026",
+      "Q23. % split of business type by customer based on number of units occupied? (must add up to 100%)",
+      null, // Q23 col 2
+      "Q24. Split of business type by customer based on square metres occupied? (must add up to 100%)",
+      null, // Q24 col 2
+      "Q25. For all customers that moved out in the last 12 months until April 1st 2026, what was their average length of stay in days",
+      "Q26. Which of the following features does your business offer customers?",
+      "Q27. How many of your stores have income generated from other uses?",
+      null, // Q27 col 2
+      "Q28. What do you perceive as the biggest challenge to the industry in the next 12 months? (Ranking 1-5 with 5 being a big challenge and 1 being no challenge)",
+      null, // Q28 col 2
+      "Q29. How important is ESG/sustainability to your existing business or strategy going forward?",
+      "Q30. Are you planning on using AI in your business in 2026 (select all that apply)",
+      "Q31. Company Trade name",
+      "Q32. If you would like to receive a copy of the report please provide your email below"
+    ];
+
+    const compHeaders2 = [
+      "Country/countries",         // Q1
+      "Number of stores",          // Q2
+      "Website and online advertising", // Q3a
+      "Signage and external advertising", // Q3b (col 3)
+      "New stores opened",         // Q4
+      "Space in new stores (sqm)", // Q5
+      "Extra space added (sqm)",   // Q6
+      "Stores acquired",           // Q7
+      "Under construction",        // Q8a
+      "Planning/permit approved", // Q8b — actually col 9
+      "Unmanned stores",          // Q9a — col 10
+      "Unmanned after hours",     // Q9b — col 11
+      "Full time staff",          // Q10
+      "Part time staff",          // Q11
+      "Insurance %",              // Q12a
+      "Boxes & Packaging %",      // Q12b — col 15
+      "Profit expectations",      // Q13
+      "Rental rate expectations", // Q14
+      "Occupancy expectations",   // Q15
+      "Features & Services",      // Q16
+      "Sustainable practices",    // Q17
+      "Planned improvements",     // Q18a
+      "Other improvements",       // Q18b — col 22
+      "Freehold facilities",      // Q19a
+      "Long Leasehold facilities",// Q19b — col 24
+      "EBITDA Freehold/Long Lease",// Q20
+      "EBITDA Short Lease",       // Q21
+      "Portfolio occupancy %",    // Q22
+      "Residential units %",      // Q23a
+      "Commercial units %",       // Q23b
+      "Residential sqm %",        // Q24a
+      "Commercial sqm %",         // Q24b
+      "Avg length of stay (days)",// Q25
+      "Customer features",        // Q26
+      "Vehicle storage stores",   // Q27a
+      "Other income stores",      // Q27b — col 35
+      "Challenge ranking",        // Q28a
+      "Other challenge",          // Q28b — col 37
+      "ESG importance",           // Q29
+      "AI usage",                 // Q30
+      "Company trade name",       // Q31
+      "Email address"             // Q32
+    ];
+
+    // Build company data rows — each Notion record → one row, exact column order
+    const compRows = companyData.map(r => [
+      r["Q1 Countries"] || "",
+      r["Q2 Stores Open"] ?? "",
+      r["Q3 Website & Online Advertising %"] ?? "",
+      r["Q3 Signage & External Advertising %"] ?? "",
+      r["Q4 New Stores Opened"] ?? "",
+      r["Q5 New Store Space sqm"] ?? "",
+      r["Q6 Extra Space Added sqm"] ?? "",
+      r["Q7 Stores Acquired"] ?? "",
+      r["Q8 Under Construction"] ?? "",
+      r["Q8 Planning Approved"] ?? "",
+      r["Q9 Unmanned Stores"] ?? "",
+      r["Q9 Unmanned After Hours"] ?? "",
+      r["Q10 Full Time Staff"] ?? "",
+      r["Q11 Part Time Staff"] ?? "",
+      r["Q12 Insurance Revenue %"] ?? "",
+      r["Q12 Boxes & Packaging Revenue %"] ?? "",
+      r["Q13 Profit Expectations"] || "",
+      r["Q14 Rental Rate Expectations"] || "",
+      r["Q15 Occupancy Expectations"] || "",
+      r["Q16 Features & Services"] || "",
+      r["Q17 Sustainable Practices"] || "",
+      r["Q18 Business Improvements"] || "",
+      r["Q18 Improvements Other"] || "",
+      r["Q19 Freehold Facilities"] ?? "",
+      r["Q19 Long Leasehold Facilities"] ?? "",
+      r["Q20 EBITDA Freehold Leasehold"] || "",
+      r["Q21 EBITDA Short Leasehold"] || "",
+      r["Q22 Portfolio Occupancy %"] ?? "",
+      r["Q23 Residential Units %"] ?? "",
+      r["Q23 Commercial Units %"] ?? "",
+      r["Q24 Residential sqm %"] ?? "",
+      r["Q24 Commercial sqm %"] ?? "",
+      r["Q25 Avg Length of Stay Days"] ?? "",
+      r["Q26 Customer Features"] || "",
+      r["Q27 Vehicle Storage Stores"] ?? "",
+      // Combine all Q27 other fields for overview
+      [r["Q27 Telecom Towers Stores"],r["Q27 Archive Storage Stores"],r["Q27 Bulk Storage Stores"],r["Q27 Office Space Stores"],r["Q27 Retail Space Stores"],r["Q27 Car Hire Stores"],r["Q27 External Advertising Stores"]].filter(v=>v!==null&&v!==undefined&&v!=="").join(" | ") || "",
+      // Q28: combine all rankings
+      ["Oversupply:"+r["Q28 Challenge Oversupply"],"Land:"+r["Q28 Challenge Rising Land Cost"],"Planning:"+r["Q28 Challenge Planning"],"Tax:"+r["Q28 Challenge Tax Increases"],"Staff:"+r["Q28 Challenge Staff Costs"],"Recession:"+r["Q28 Challenge Recession"],"Inflation:"+r["Q28 Challenge Inflation"],"Geopolitical:"+r["Q28 Challenge Geopolitical"]].filter(v=>!v.endsWith("null")&&!v.endsWith("undefined")&&!v.endsWith("")).join(" | ") || "",
+      r["Q28 Challenge Other"] || "",
+      r["Q29 ESG Importance"] || "",
+      r["Q30 AI Usage"] || "",
+      r["Company Name"] || "",
+      r["Q32 Email"] || ""
+    ]);
+
+    const compSheetData = [compHeaders1, compHeaders2, ...compRows];
+    const wsCompany = XLSX.utils.aoa_to_sheet(compSheetData);
+
+    // Column widths
+    wsCompany['!cols'] = compHeaders1.map(() => ({ wch: 22 }));
+    wsCompany['!cols'][0] = { wch: 30 }; // Q1 countries
+    wsCompany['!cols'][19] = { wch: 40 }; // Q16 features
+    wsCompany['!cols'][20] = { wch: 40 }; // Q17 sustainable
+    wsCompany['!cols'][21] = { wch: 40 }; // Q18 improvements
+
+    XLSX.utils.book_append_sheet(wb, wsCompany, "Company");
+
+    // ═══ FACILITIES SHEET ═══
+    const facHeaders1 = [
+      "Q1. Country (mandatory)",
+      "Q2. Facility location: (mandatory)",
+      null,
+      "Q3. Facility coordinates",
+      null,
+      "Q4. How would you classify this store's location?",
+      "Q5. Brand Name or Trading Name",
+      "Q6. What year did the facility initially open?",
+      "Q7. Does your store have (select all that apply)?",
+      null, null, null, null,
+      "Q8. What is the size of the net self storage rentable space in the facility? (In square metres)",
+      null,
+      "Q9. What was the percentage of the current lettable area (currently built) occupied at 31st March 2026?",
+      "Q10. What was the total (square metres) occupied as at 31 March 2026?",
+      "Q11. What was the average net rental rate achieved (per square metre per month) for the self storage space for the month of March 2026. Net of all discounts.",
+      "Q12. Please specify the local currency used in the previous question",
+      "Company Reference"
+    ];
+
+    const facHeaders2 = [
+      "Country",
+      "Postal code", "City",
+      "Latitude", "Longitude",
+      "Location type",
+      "Brand / Trading name",
+      "Year opened",
+      "Container Storage", "Non Container External Storage", "Permanent Drive-Up units", "Internal Storage Units", "Outdoor vehicle storage",
+      "Current lettable area (sqm)", "Maximum lettable area (sqm)",
+      "Occupancy % (CLA)",
+      "Total sqm occupied",
+      "Avg net rental rate (per sqm/month)",
+      "Currency",
+      "Company"
+    ];
+
+    const facRows = facilityData.map(r => {
+      const types = r["F-Q7 Storage Types"] || "";
+      return [
+        r["F-Q1 Country"] || "",
+        r["F-Q2 Postal Code"] || "",
+        r["F-Q2 City"] || "",
+        r["F-Q3 Latitude"] ?? "",
+        r["F-Q3 Longitude"] ?? "",
+        r["F-Q4 Location Type"] || "",
+        r["F-Q5 Brand Name"] || "",
+        r["F-Q6 Year Opened"] ?? "",
+        types.includes("Container Storage") ? "Yes" : "",
+        types.includes("Non Container External Storage") ? "Yes" : "",
+        types.includes("Permanent Drive-Up") ? "Yes" : "",
+        types.includes("Internal Storage") ? "Yes" : "",
+        types.includes("Outdoor vehicle") ? "Yes" : "",
+        r["F-Q8 Current Lettable Area sqm"] ?? "",
+        r["F-Q8 Max Lettable Area sqm"] ?? "",
+        r["F-Q9 Occupancy Rate %"] ?? "",
+        r["F-Q10 Total sqm Occupied"] ?? "",
+        r["F-Q11 Avg Net Rental Rate"] ?? "",
+        r["F-Q12 Currency"] || "",
+        r["Company Reference"] || ""
+      ];
+    });
+
+    const facSheetData = [facHeaders1, facHeaders2, ...facRows];
+    const wsFacilities = XLSX.utils.aoa_to_sheet(facSheetData);
+    wsFacilities['!cols'] = facHeaders1.map(() => ({ wch: 20 }));
+    wsFacilities['!cols'][0] = { wch: 18 };
+    wsFacilities['!cols'][8] = { wch: 22 };
+
+    XLSX.utils.book_append_sheet(wb, wsFacilities, "Facilities");
+
+    // Generate filename with today's date
+    const today = new Date().toISOString().slice(0,10);
+    const filename = `FEDESSA_Survey_2026_Export_${today}.xlsx`;
+
+    XLSX.writeFile(wb, filename);
+    log(`✓ Downloaded: ${filename}`, 'ok');
+    log(`  Company rows: ${companyData.length} | Facility rows: ${facilityData.length}`, 'ok');
+  } catch(e) {
+    log('Export error: ' + e.message, 'err');
+    console.error(e);
+  }
+  btn.classList.remove('loading');
+  btn.disabled = false;
+}
+</script>
+</body>
+</html>
